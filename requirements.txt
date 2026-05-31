@@ -181,4 +181,8 @@ librosa
 pydub
 fpdf
 gTTS
-groq
+groqtorchvision
+torchaudio
+mlflow
+jiwer
+rouge-score

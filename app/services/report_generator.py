@@ -1,3 +1,4 @@
+# pyrefly: ignore [missing-import]
 import whisper
 from pyannote.audio import Pipeline
 from transformers import pipeline
@@ -9,13 +10,28 @@ import os
 from dotenv import load_dotenv
 from groq import Groq
 from app.core.config import settings
+import time
+from app.services.mlflow_logger import report_logger
 
 load_dotenv()
 #HUGGINGFACE_TOKEN = os.getenv("HF_TOKEN")
 HUGGINGFACE_TOKEN = settings.HF_TOKEN
 
-def generate_report(audio_path: str) -> str:
+def generate_report(audio_path: str, reference_transcript: str = None, reference_summary: str = None) -> str:
     device = "cuda" if torch.cuda.is_available() else "cpu"
+    
+    # Start MLflow run
+    report_logger.set_experiment("meeting_report_generation")
+    run = report_logger.start_run()
+    
+    report_logger.log_params({
+        "whisper_model": "base",
+        "llm_model": "llama-3.3-70b-versatile",
+        "audio_file": os.path.basename(audio_path),
+        "device": device
+    })
+
+    start_time = time.time()
 
     # Whisper transcription
     model = whisper.load_model("base", device=device)
@@ -42,6 +58,8 @@ def generate_report(audio_path: str) -> str:
                 speaker = d["speaker"]
                 break
         structured_transcript.append(f"{speaker}: {text}")
+
+    transcription_time = time.time() - start_time
 
 
 
@@ -75,6 +93,7 @@ def generate_report(audio_path: str) -> str:
     )
 
     summary_text = chat_completion.choices[0].message.content
+    summarization_time = time.time() - start_time - transcription_time
 
     # 5. Generate PDF
     pdf = FPDF()
@@ -110,6 +129,29 @@ def generate_report(audio_path: str) -> str:
     del model, diarization_pipeline
     gc.collect()
     torch.cuda.empty_cache()
+
+    # Log metrics and artifacts
+    from app.services.evaluator import evaluator
+    
+    metrics = {
+        "transcription_latency_sec": transcription_time,
+        "summarization_latency_sec": summarization_time,
+        "total_latency_sec": transcription_time + summarization_time
+    }
+    
+    # If references are provided (e.g. from evaluate batch script), compute the ROUGE and WER scores
+    if reference_transcript:
+        metrics["transcription_WER"] = evaluator.compute_wer(reference_transcript, "\n".join(structured_transcript))
+    if reference_summary:
+        rouge_scores = evaluator.compute_rouge(reference_summary, summary_text)
+        metrics.update(rouge_scores)
+        
+    report_logger.log_metrics(metrics)
+    report_logger.log_artifact(pdf_file)
+    
+    # End MLflow run
+    import mlflow
+    mlflow.end_run()
 
     return pdf_file
 

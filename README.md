@@ -228,9 +228,6 @@ confidence <= 0.6 → "human" \
 
 
 
-### System
-
-- `GET /health` - Health check endpoint
 
 ## Configuration
 

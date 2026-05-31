@@ -7,7 +7,6 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.auth import router as auth_router
-from app.api.health import router as health_router
 from app.core.config import settings
 from typing import AsyncGenerator
 from app.db.session import sessionmanager
@@ -52,7 +51,6 @@ app.add_middleware(
 )
 
 # Include routers
-app.include_router(health_router, tags=["system"])
 app.include_router(auth_router, prefix="/auth", tags=["authentication"])
 
 app.include_router(report_router, prefix="/report", tags=["Report Generator"])
